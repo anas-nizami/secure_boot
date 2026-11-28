@@ -3,6 +3,7 @@
 **Target:** STM32F407VG (Cortex-M4, 1 MB flash, no crypto accelerator, no TrustZone)
 **Author:** Anas Nizami
 **Date:** 14th Aug 2026
+**Last reviewed:** 2nd Nov 2026 (boot pointer / A-B slots)
 **Status:** Completed
 
 ---
@@ -15,6 +16,7 @@
 | Signing Private Key | Single most important thing that makes a signature unforgeable | An attacker can sign arbitrary firmware that every device accepts |
 | Bootloader code | Root of trust — nothing verifies it | Attacker patches out the signature check. All crypto becomes inert |
 | Monotonic rollback counter | Records highest version ever booted; provides freshness, which signatures cannot | Attacker downgrades to a genuinely-signed but known-vulnerable release |
+| Boot pointer (sector 3) | Selects which slot the bootloader verifies and runs. Cannot be write-protected, because the bootloader has to update it | Attacker forces the device onto a stale or empty slot. Every signature check still runs, so this is a denial of service rather than a code-execution path |
 | Debug interface (SWD) | Can alter execution by reading or writing the flash, RAM and CPU | Override the verification result. Results of failed verification can be altered to pass |
 | Verification public key (bootloader flash) | Not secret, but must not be replaceable — it is the anchor every check is made against | Attacker substitutes their own public key and signs firmware the device will accept |
 
@@ -37,11 +39,11 @@
 | # | Attack | Mitigation | Phase |
 | --- | --- | --- | --- |
 | A1 | Attacker rewrites app flash with malicious image | Bootloader verifies ECDSA signature before execution; unsigned image refused | 3 |
-| A2 | Pushing a malicious image over UART | Received image is staged in slot B and its signature verified before the boot pointer is updated; a failing image is discarded and slot A remains active. | 5 (UART update path) |
+| A2 | Pushing a malicious image over UART | *Designed, not yet implemented.* The received image is staged in the inactive slot and its signature verified before the boot pointer moves; a failing image is discarded and the active slot is untouched. | 5 (UART update path) |
 | A3 | Reflashing with an older genuine version with vulnerability | A monotonic counter in sector 4 recording the highest version ever booted; images with a lower version are refused. | 4 (rollback counter) |
-| A4 | Overwriting the bootloader itself | WRP on flash sectors 0–3 marks the bootloader read-only at hardware level; no code, including the update path, can erase or program it. | 4 (WRP) |
-| A5 | Reading firmware out over SWD to find secrets | Set RDP to Level 1 | 4 (RDP) |
-| A6 | Interrupting an update to leave the device in a half-written state | Divide storage into two separate slots. The device runs from Bank A while the installer writes the new update to Bank B. The running image is never erased until the new one is verified and activated | 5 (A/B slots) |
+| A4 | Overwriting the bootloader itself | WRP on flash sectors 0–2 marks the bootloader read-only at hardware level; no code, including the update path, can erase or program it. Sector 3 is deliberately **excluded** — it holds the boot pointer, which the bootloader must be able to write. The protected range is therefore narrower than the bootloader's old 64 KB reservation, and the linker caps the bootloader at 48 KB so it cannot grow into sector 3. | 4b (WRP) |
+| A5 | Reading firmware out over SWD to find secrets | Set RDP to Level 1 | 4b (RDP) |
+| A6 | Interrupting an update to leave the device in a half-written state | Storage is divided into two slots. The device runs from the active slot while the installer writes the new image to the inactive one. The running image is never erased until the new one is verified and the boot pointer moves. Slot selection is implemented; the update path that writes the inactive slot is not. | 5 (A/B slots) |
 
 ---
 
@@ -55,6 +57,7 @@
 | Compromise of the signing private key | Organizational control, not a device property. |
 | Attacks on the build machine | Outside the trust boundary. If the signing environment is compromised, malicious firmware is signed legitimately. |
 | Cold-boot RAM attacks | No long-lived secrets are held in RAM — only a public key and an image hash, both non-confidential. Nothing of value to recover. |
+| Denial of service by corrupting the boot pointer | Sector 3 cannot be write-protected, since the bootloader updates it. An attacker who can write flash can point the device at an empty slot and stop it booting. They cannot make it run unsigned code — every check still runs on whichever slot is selected — and an attacker who can write flash arbitrarily has easier ways to brick the device. Availability is not a goal of this design. |
 
 ---
 
@@ -69,7 +72,7 @@ On an STM32H5 or U5, the immutable boot ROM verifies the bootloader's signature 
 ## 6. Assumptions
 
 1. The signing private key is never exposed and never committed to version control.
-2. RDP is set to Level 1 and WRP is enabled in a controlled environment before device leaves manufacturing.
+2. RDP is set to Level 1 and WRP is enabled on sectors 0–2 in a controlled environment before the device leaves manufacturing. Both are provisioning-time settings; during development the device runs unprotected, which is why the protected range must be verified at provisioning rather than assumed.
 3. Build machine was not compromised. A malicious and valid signed firmware will be accepted by every downstream control.
 4. Public key baked in the bootloader is the intended one.
 5. micro-ecc's P-256 verification is correct as used, including signature and public key encoding.
