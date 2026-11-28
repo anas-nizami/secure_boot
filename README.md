@@ -10,25 +10,25 @@ and refuses to boot tampered or unsigned images.
 
 ## Why
 
-Firmware running without verification means anyone who can write flash can run code with
-full hardware privilege. Secure boot establishes that only firmware signed by the holder
-of a private key will execute — the foundation every other embedded security control
-rests on.
+1. This project is for learning purspose. I have been working with firmware for 5+ years, but never got the chance to work at the security aspect of firmware.
+
+2. Firmware running without verification means anyone who can write flash can run code with full hardware privilege. Secure boot establishes that only firmware signed by the holder
+of a private key will execute — the foundation every other embedded security control rests on.
 
 ## Design
 
 ```text
-POWER ON / RESET
-      │
-      ▼
+            POWER ON / RESET
+                  │
+                  ▼
 ┌─────────────────────────────────────┐
 │ ST mask ROM                         │
 │ BOOT0 low → jump to 0x08000000      │
 └─────────────────────────────────────┘
-      │
-      ▼
+                  │
+                  ▼
 ╔═════════════════════════════════════════════════╗
-║ The BOOTLOADER  @ 0x08000000  (sectors 0–3)     ║
+║ The BOOTLOADER  @ 0x08000000  (sectors 0–2)     ║
 ║ 9,648 B flash (14.7% of the 64 KB reservation)  ║
 ╠═════════════════════════════════════════════════╣
 ║                                                 ║
@@ -66,24 +66,27 @@ POWER ON / RESET
 ║           │ yes                     │           ║
 ║           ▼                         ▼           ║
 ║      JUMP TO APP                REFUSE          ║
-║           │                    red LED          ║
-║           │                    halt forever     ║
-╚═══════════│═════════════════════════════════════╝
-            ▼
-┌─────────────────────────────────────┐
-│ APPLICATION @ 0x08020200            │
-│ green LED, runs normally            │
-└─────────────────────────────────────┘
+║                                red LED          ║
+║                                halt forever     ║
+╚═════════════════════════════════════════════════╝
+                  |      
+                  ▼
+┌───────────────────────────────────────────────────┐
+│ APPLICATION @ 0x08020200 for Sector A (Green LED) |
+| APPLICATION @ 0x08040200 For Sector B (Orange LED)|
+└───────────────────────────────────────────────────┘
 ```
 
 ### Flash map (STM32F407VG, 1 MB)
 
 | Sector | Address | Size | Use |
 |---|---|---|---|
-| 0-3 | 0x08000000 | 16 KB each | Bootloader |
+| 0-2 | 0x08000000 | 16 KB each | Bootloader |
+| 3 | 0x0800C000 | 16 KB | Boot pointer |
 | 4 | 0x08010000 | 64 KB | Metadata / rollback counter |
-| 5-7 | 0x08020000 | 128 KB each | App slot A |
-| 8-10 | 0x08080000 | 128 KB each | App slot B (update staging) |
+| 5 | 0x08020000 | 128 KB | App slot A |
+| 6 | 0x08040000 | 128 KB | App slot B (update staging) |
+| 7-11 | 0x08060000 | 128 KB each | Unused |
 
 Sector sizes on this part are non-uniform, and erase granularity is one sector — this
 drives the partitioning.
@@ -109,7 +112,8 @@ bootloader itself.
 
 ```
 bootloader/     bootloader sources, SHA_256 implementation and linker script and third party uECC verified implementation
-app/            demo application, linked at 0x08020200
+app_green/      demo application, linked at 0x08020200, blinks Green LED
+app_orange/     demo application, linked at 0x08040200, blinks Orange LED
 tools/          host-side image signing (Correct and corrupted) and Python script for signing
 tests/          SHA-256 test vectors, host-side verification harness
 docs/           threat model, design notes, engineering log
@@ -134,7 +138,7 @@ docs/           threat model, design notes, engineering log
 2. Generate the public key header:
    `python3 tools/gen_pubkey.py`
 3. Sign the application image:
-   `python3 tools/sign_image.py app/Debug/Secure_Boot_App.bin build/app_signed.bin 1`
+   `python3 tools/sign_image.py sign_image.py  <version> <key.pem> <$ROOT/path/to/input.bin>`
 4. Flash with STM32CubeProgrammer:
    - bootloader `.bin` → `0x08000000`
    - `app_signed.bin` → `0x08020000`
