@@ -71,7 +71,7 @@ Two application slots exist:
 * **Slot A** : 0x08020000  sector 5   128 KB
 * **Slot B** : 0x08040000  sector 6   128 KB
 
-The sector that's active is recorded in sector 3 (0x0800C000, 16 KB) as a unary
+The slot that's active is recorded in sector 3 (0x0800C000, 16 KB) as a unary
 tally: the count is the number of leading bytes that are not 0xFF.
 
 * This could be both 0x00, 0xF0 or 0x0F.
@@ -85,7 +85,7 @@ tally: the count is the number of leading bytes that are not 0xFF.
 
 * count = number of cleared bytes, scanning from the base
 * slot  = (count & 1) ? slot B : slot A
-  * Using above example we will be using slot A since (4 & 1) = 1.
+  * Using above example we will be using slot A since (4 & 1) = 0.
 
 Parity rather than a stored slot number, because flash programming can only clear bits.
   

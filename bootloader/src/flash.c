@@ -1,33 +1,6 @@
 #include <flash.h>
-#include <stdio.h>
 
-static const volatile uint32_t *rollback_counter_addr = (const volatile uint32_t *)ROLLBACK_COUNTER_BASE_ADDR;
-//static const volatile uint32_t *boot_pointer_addr = (const volatile uint32_t *)BOOT_POINTER_BASE_ADDR;
 #define MAX_VERSION_UPDATE_COUNT 256
-
-uint32_t rollback_get_count(void) {
-
-    uint32_t count = 0;
-    for (size_t i = 0; i < ROLLBACK_SECTOR_WORDS; i++) {
-        
-        volatile uint32_t address_value = rollback_counter_addr[i];
-        
-        if (address_value == 0x00) {
-            count += 4;
-        }else {
-            for (int j = 0; j < 4; j++) 
-            {
-                if ((address_value & 0xFF) == 0x00) {
-                    count++;
-                }else {
-                    return count;
-                }
-                address_value >>= 8;
-            }
-        }
-    }
-    return count;
-}
 
 static int flash_wait_bsy(void) {
     uint32_t spins = FLASH_BSY_TIMEOUT;
@@ -86,98 +59,93 @@ flash_error_status flash_begin(flash_op_t op, uint8_t sector){
     return FLASH_SUCCESS;
 }
 
+uint32_t unary_count (uint32_t base, uint32_t size) {
+    const volatile uint8_t *p = (const volatile uint8_t *)base;
+    uint32_t count = 0;
+
+    for (uint32_t i = 0; i < size; i++) {
+        if (p[i] != 0xFF) {
+            count++;
+        }
+    }
+    return count;
+}
+
+flash_error_status unary_clear(uint32_t base, uint32_t size, uint32_t n)
+{
+    uint32_t count  = unary_count(base, size);
+    uint32_t repair = 0;
+
+    /* is the last cleared byte partial? */
+    if (count > 0 && *(volatile uint8_t *)(base + count - 1) != 0x00) repair = 1;
+
+    if (n == 0 && repair == 0) return FLASH_SUCCESS;
+    if (n > size - count)      return VERSION_UPDATE_COUNT_FULL;  /* cannot wrap:
+                                                                     count <= size */
+
+    flash_error_status st = flash_begin(FLASH_OP_PROGRAM_X8, 0);
+    if (st != FLASH_SUCCESS) return st;          /* nothing acquired */
+
+    uint32_t start = repair ? count - 1 : count;
+    uint32_t end   = count + n;
+
+    for (uint32_t i = start; i < end; i++) {
+        volatile uint8_t *target = (volatile uint8_t *)(base + i);
+        *target = 0x00;
+
+        if (flash_wait_bsy() == FLASH_BSY_TIMEOUT_ERROR) {
+            st = FLASH_BSY_TIMEOUT_ERROR; goto out;
+        }
+        if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
+            st = FLASH_PROGRAMMING_ERROR; goto out;
+        }
+        if (*target != 0x00) {
+            st = FLASH_WRITE_FAILED; goto out;
+        }
+    }
+
+out:
+    FLASH_CR &= ~(0x3u << 0);    /* PG and SER */
+    FLASH_CR |=  (1u << 31);     /* LOCK */
+    return st;
+}
+
+/* A byte interrupted mid-program reads as neither 0xFF nor 0x00.
+   It is already counted as cleared, so finish the write to make the
+   region unambiguous. Only the highest cleared byte can be partial,
+   because writes go in ascending order. */
+flash_error_status unary_repair(uint32_t base, uint32_t size)
+{
+    uint32_t count = unary_count(base, size);
+    if (count == 0) return FLASH_SUCCESS;
+
+    volatile uint8_t *target = (volatile uint8_t *)(base + count - 1);
+    if (*target == 0x00) return FLASH_SUCCESS;   /* nothing to do — the
+                                                    common case, no unlock */
+
+    return unary_clear(base, size, 0);           /* n == 0 → repair only */
+}
+
+uint32_t rollback_get_count(void) {
+
+    return unary_count(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES);
+}
 
 int rollback_increment(uint32_t n) {
     
-    if (n == 0) {
-        return FLASH_SUCCESS; // No increment needed
-    }
-
-    uint32_t current_count = rollback_get_count();
-    if (n > MAX_VERSION_UPDATE_COUNT)
-    {
-        return VERSION_MAX_EXCEEDED; // Exceeds maximum allowed increment in a single call
-    } else if (current_count > (ROLLBACK_SECTOR_BYTES - n )) 
-    {
-        return VERSION_UPDATE_COUNT_FULL; // Exceeds maximum allowed count. Counter is full and cannot accommodate the requested increment.
-    }
-
-    flash_op_t op = FLASH_OP_PROGRAM_X8;
-    flash_error_status flash_write_error = flash_begin(op, 0);
-
-    for(size_t i = 0; i < n; i++) {
-        
-        volatile uint8_t *target_address = (volatile uint8_t *)(ROLLBACK_COUNTER_BASE_ADDR + current_count + i);
-        *target_address = 0x0; // Write 0x00 to increment the rollback counter
-
-        if(flash_wait_bsy() == FLASH_BSY_TIMEOUT_ERROR) 
-        {
-            flash_write_error = FLASH_BSY_TIMEOUT_ERROR; // Set the error status
-            goto exit; // Jump to the exit section
-        }
-
-        if (FLASH_SR & ((1u<<7) | (1u<<6) | (1u<<5) | (1u<<4) | (1u<<1))) 
-        {
-            flash_write_error = FLASH_PROGRAMMING_ERROR; // Set the error status
-            goto exit; // Jump to the exit section
-        }
-
-        if(*target_address != 0x00) {
-            flash_write_error = FLASH_WRITE_FAILED; // Set the error status
-            goto exit; // Jump to the exit section
-        }
-
-    }
-
-    exit:
-        FLASH_CR &= ~(0x3u<<0); // Clear the Programming (PG -> 0) bit and SER to disable programming mode.
-        FLASH_CR |= (1u<<31); // Set the LOCK bit (LOCK -> 31) to lock the flash again after programming
-        return flash_write_error; // Return the status of the flash operation
+    if (n == 0)                        return FLASH_SUCCESS;
+    if (n > MAX_VERSION_UPDATE_COUNT)  return VERSION_MAX_EXCEEDED;
+    return unary_clear(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES, n);
 
 }
 
-uint32_t boot_pointer_get() {
-    const volatile uint8_t *p = (const volatile uint8_t *)BOOT_POINTER_BASE_ADDR;
-
-    for (uint32_t i = 0; i < BOOT_POINTER_SECTOR_BYTES; i++) {
-        if (p[i] == 0xFF) 
-        {
-            return i;     /* i = count of cleared bytes */
-        }
-    }
-    return BOOT_POINTER_SECTOR_BYTES;   /* full */    
+uint32_t boot_pointer_get(void)
+{
+    return unary_count(BOOT_POINTER_BASE_ADDR, BOOT_POINTER_SECTOR_BYTES);
 }
 
-int boot_pointer_switch(void) {
-    uint32_t current_count = boot_pointer_get();
-    
-    flash_op_t op = FLASH_OP_PROGRAM_X8;
-    flash_error_status flash_write_error = flash_begin(op, 0);
-
-    volatile uint8_t *target_address = (volatile uint8_t *)(BOOT_POINTER_BASE_ADDR + current_count);
-    *target_address = 0x0; // Write 0x00 to increment the rollback counter
-
-    if(flash_wait_bsy() == FLASH_BSY_TIMEOUT_ERROR) 
-    {
-        flash_write_error = FLASH_BSY_TIMEOUT_ERROR; // Set the error status
-        goto exit; // Jump to the exit section
-    }
-
-    if (FLASH_SR & ((1u<<7) | (1u<<6) | (1u<<5) | (1u<<4) | (1u<<1))) 
-    {
-        flash_write_error = FLASH_PROGRAMMING_ERROR; // Set the error status
-        goto exit; // Jump to the exit section
-    }
-
-    if(*target_address != 0x00) 
-    {
-        flash_write_error = FLASH_WRITE_FAILED; // Set the error status
-        goto exit; // Jump to the exit section
-    }
-
-    exit:
-        FLASH_CR &= ~(1u<<0); // Clear the Programming (PG -> 0) bit to disable programming mode.
-        FLASH_CR |= (1u<<31); // Set the LOCK bit (LOCK -> 31) to lock the flash again after programming
-        return flash_write_error; // Return the status of the flash operation
-
+int boot_pointer_switch(void)
+{
+    if (boot_pointer_get() >= BOOT_POINTER_SECTOR_BYTES) return BOOT_POINTER_FULL;
+    return unary_clear(BOOT_POINTER_BASE_ADDR, BOOT_POINTER_SECTOR_BYTES, 1);
 }

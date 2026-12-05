@@ -8,12 +8,10 @@
 #define FLASH_INTERFACE_REGISTER_BASE_ADDR 0x40023C00
 
 #define BOOT_POINTER_SECTOR_BYTES  (16u * 1024u)                     /* sector 3: 16 KB */
-#define BOOT_POINTER_SECTOR_WORDS  (BOOT_POINTER_SECTOR_BYTES / sizeof(uint32_t))
 _Static_assert(BOOT_POINTER_BASE_ADDR + BOOT_POINTER_SECTOR_BYTES
                == ROLLBACK_COUNTER_BASE_ADDR, "sector 3/4 adjacency");
 
 #define ROLLBACK_SECTOR_BYTES  (64u * 1024u)                          /* sector 4: 64 KB */
-#define ROLLBACK_SECTOR_WORDS  (ROLLBACK_SECTOR_BYTES / sizeof(uint32_t))
 _Static_assert(ROLLBACK_SECTOR_BYTES == 0x10000, "sector 4 is 64 KB");
 
 #define FLASH_KEYR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x04)) //  FLASH_KEYR Offset = 0x4
@@ -30,7 +28,8 @@ typedef enum {
     FLASH_PROGRAMMING_ERROR = 5,
     FLASH_WRITE_FAILED = 6,
     FLASH_BSY_TIMEOUT_ERROR = 7,
-	FLASH_BAD_ARG = 8
+	FLASH_BAD_ARG = 8,
+    BOOT_POINTER_FULL = 9
 }flash_error_status;
 
 typedef enum {
@@ -38,6 +37,12 @@ typedef enum {
     FLASH_OP_PROGRAM_X32,
     FLASH_OP_ERASE_SECTOR,
 } flash_op_t;
+
+/* one unary tally primitive, used by both the rollback counter and
+   the boot pointer. A byte that is not 0xFF counts as cleared. */
+uint32_t unary_count (uint32_t base, uint32_t size);
+flash_error_status unary_repair(uint32_t base, uint32_t size);
+flash_error_status unary_clear (uint32_t base, uint32_t size, uint32_t n);
 
 uint32_t rollback_get_count(void);           /* scan sector 4 */
 int rollback_increment(uint32_t n);          /* write n bytes of 0x00 */
