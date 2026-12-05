@@ -199,6 +199,10 @@ Flash programming clears bits; only an erase sets them, and an erase works on
 a whole sector. So "write B into a byte" works exactly once — switching back to
 A would need a bit set again.
 
+> This rule is not specific to the pointer — the rollback counter uses the same
+> primitive and the same rule. See *Rollback protection → One primitive, both
+> tallies* at the end of section.
+
 The naive fix is to erase the sector on every switch back. That makes the two
 directions wildly asymmetric: one is a byte program taking microseconds, the
 other a sector erase taking on the order of a second, with a correspondingly
@@ -208,7 +212,7 @@ manual does not define.
 Instead the sector holds a unary tally — the count of leading bytes that are
 not 0xFF — and the **parity** of that count selects the slot:
 
-```
+```c
 count = cleared bytes, scanning from the base
 slot  = (count & 1) ? SLOT_B : SLOT_A
 ```
@@ -266,6 +270,43 @@ nothing. The cheapest check is the reset vector at `slot_base + 0x204`, whose
 value reveals which slot the image was linked for. During development this
 caught both a wrong-address flash and two CubeIDE projects sharing one linker
 script, neither of which produced an error at build or flash time.
+
+**One primitive, both tallies.** The rollback counter and the boot pointer
+are the same structure in different sectors, so they share one
+implementation:
+
+```c
+uint32_t           unary_count (uint32_t base, uint32_t size);
+flash_error_status unary_repair(uint32_t base, uint32_t size);
+flash_error_status unary_clear (uint32_t base, uint32_t size, uint32_t n);
+```
+
+`rollback_get_count`, `rollback_increment`, `boot_pointer_get` and
+`boot_pointer_switch` are wrappers over these. The reason to unify them was
+not tidiness: the two scans originally disagreed about a byte interrupted
+mid-program. The pointer tested `!= 0xFF`, so a partial counted; the counter
+tested `== 0x00`, so a partial stopped the scan and was not counted.
+
+For the counter that difference is a security bug. A power loss during an
+increment left the version floor **one lower** than intended, and the check
+is `version >= stored` — so an image that should have been refused as a
+downgrade would have been accepted. The pointer's rule is the safe one, and
+both now use it:
+
+> A byte that is not 0xFF counts as cleared. An interrupted write can
+> therefore only make the device stricter, never more permissive.
+
+`unary_repair` runs at boot on both regions and finishes any partial byte by
+programming it to `0x00`. Only the highest cleared byte can be partial, since
+writes go in ascending order and only one is ever in flight. Finishing it is
+idempotent — programming a partially cleared byte only clears bits further —
+so a repair interrupted by another power loss simply happens again on the
+next boot.
+
+A repair failure is not fatal and the return value is deliberately not
+checked in `main`: the count is already read with the partial counted, which
+is the safe value, so the only consequence is that the region stays
+ambiguous until the next attempt.
 
 ---
 

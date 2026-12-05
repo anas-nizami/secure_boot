@@ -29,7 +29,7 @@ of a private key will execute — the foundation every other embedded security c
                   ▼
 ╔═════════════════════════════════════════════════╗
 ║ The BOOTLOADER  @ 0x08000000  (sectors 0–2)     ║
-║ 9,648 B flash (14.7% of the 64 KB reservation)  ║
+║ 10.6 KB flash (21.7% of the 64 KB reservation)  ║
 ╠═════════════════════════════════════════════════╣
 ║                                                 ║
 ║  init clocks, GPIO (LEDs blink)                 ║

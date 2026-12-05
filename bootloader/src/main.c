@@ -77,16 +77,15 @@ int main(void)
 	gpio_blink();
 
 	uart_init();
+
+	//Repairing any partial write due to power loss for both sector 3 and 4
+	unary_repair(BOOT_POINTER_BASE_ADDR,     BOOT_POINTER_SECTOR_BYTES);
+	unary_repair(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES);
+
 	uint32_t count_pointer = boot_pointer_get();
 	uint32_t boot_slot_base = (count_pointer & 1) ? SLOT_B_ADDR  : SLOT_A_ADDR; // Alternate between two slots based on the boot pointer count
 
-	if(count_pointer >= BOOT_POINTER_SECTOR_BYTES) //The Sector counter is full. For the scopr of this project I dont expect this many boot requests. If this happens, it is a sign of a serious problem. Refuse to boot the application.
-	{
-		refuse();
-	}else
-	{
-		boot_pointer_switch(); //Increment the boot pointer to mark that a boot request has been made.
-	}
+	//boot_pointer_switch();
 
 	const img_header_t *hdr = (const img_header_t *)(boot_slot_base);
 	const uint8_t *body     = (const uint8_t *)(boot_slot_base + IMG_HEADER_SIZE);
