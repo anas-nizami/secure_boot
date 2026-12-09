@@ -29,13 +29,17 @@ of a private key will execute — the foundation every other embedded security c
                   ▼
 ╔═════════════════════════════════════════════════╗
 ║ The BOOTLOADER  @ 0x08000000  (sectors 0–2)     ║
-║ 10.6 KB flash (21.7% of the 64 KB reservation)  ║
+║ 10,808 B flash (22.0% of the 48 KB reservation) ║
 ╠═════════════════════════════════════════════════╣
 ║                                                 ║
 ║  init clocks, GPIO (LEDs blink)                 ║
 ║           │                                     ║
 ║           ▼                                     ║
-║  read header @ 0x08020000                       ║
+║   read boot pointer @ 0x0800C000                ║
+║   slot_base = (count & 1) ? B : A               ║
+║           │                                     ║
+║           ▼                                     ║
+║  read header @ slot_base                        ║
 ║           │                                     ║
 ║           ▼                                     ║
 ║     magic == 0x4E495A41 ? ──── no ──┐           ║
@@ -46,7 +50,7 @@ of a private key will execute — the foundation every other embedded security c
 ║           ▼                         │           ║
 ║  ┌───────────────────────────┐      |           ║  
 ║  │ SHA-256 over header[0:16] │      │   PHASE 2 ║
-║  │ + body (0x08020200..)     │      │           ║
+║  │ + body @ slot_base+0x200  │      │           ║
 ║  └───────────────────────────┘      |           ║
 ║           │                         │           ║
 ║           ▼                         │           ║
@@ -71,10 +75,10 @@ of a private key will execute — the foundation every other embedded security c
 ╚═════════════════════════════════════════════════╝
                   |      
                   ▼
-┌───────────────────────────────────────────────────┐
-│ APPLICATION @ 0x08020200 for Sector A (Green LED) |
-| APPLICATION @ 0x08040200 For Sector B (Orange LED)|
-└───────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│ APPLICATION @ 0x08020200 — Slot A, sector 5 (green)  |
+| APPLICATION @ 0x08040200 — Slot B, sector 6 (orange) |
+└──────────────────────────────────────────────────────┘
 ```
 
 ### Flash map (STM32F407VG, 1 MB)
