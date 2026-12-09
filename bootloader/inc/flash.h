@@ -17,7 +17,16 @@ _Static_assert(ROLLBACK_SECTOR_BYTES == 0x10000, "sector 4 is 64 KB");
 #define FLASH_KEYR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x04)) //  FLASH_KEYR Offset = 0x4
 #define FLASH_SR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x0C)) // FLASH_SR Offset = 0xC
 #define FLASH_CR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x10)) // FLASH_CR Offset = 0x10
+
 #define FLASH_BSY_TIMEOUT 1000000 // Timeout value for flash operations
+#define FLASH_ERASE_BSY_TIMEOUT  50000000u   /* sector erase: seconds */
+
+#ifdef HOST_TEST
+
+void test_unary_count(void);
+void test_unary_repair(void);
+
+#else
 
 typedef enum {
     FLASH_SUCCESS = 0,
@@ -29,7 +38,8 @@ typedef enum {
     FLASH_WRITE_FAILED = 6,
     FLASH_BSY_TIMEOUT_ERROR = 7,
 	FLASH_BAD_ARG = 8,
-    BOOT_POINTER_FULL = 9
+    BOOT_POINTER_FULL = 9,
+    FLASH_ERASE_FAILED = 10
 }flash_error_status;
 
 typedef enum {
@@ -44,9 +54,13 @@ uint32_t unary_count (uint32_t base, uint32_t size);
 flash_error_status unary_repair(uint32_t base, uint32_t size);
 flash_error_status unary_clear (uint32_t base, uint32_t size, uint32_t n);
 
+flash_error_status flash_erase_sector(uint8_t sector);
+flash_error_status flash_program(uint32_t addr, const uint8_t *src, uint32_t len);
+
 uint32_t rollback_get_count(void);           /* scan sector 4 */
 int rollback_increment(uint32_t n);          /* write n bytes of 0x00 */
 uint32_t boot_pointer_get(void);             /* get the boot pointer value */
 int boot_pointer_switch(void);        /* write 1 byte of 0x00 to mark the increment of sector.*/
 
+#endif // HOST_TEST
 #endif // FLASH_H

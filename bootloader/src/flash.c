@@ -2,17 +2,16 @@
 
 #define MAX_VERSION_UPDATE_COUNT 256
 
-static int flash_wait_bsy(void) {
-    uint32_t spins = FLASH_BSY_TIMEOUT;
-    
+static int flash_wait_bsy(uint32_t spins)
+{
     while (FLASH_SR & (1u << 16)) {
         if (--spins == 0) return FLASH_BSY_TIMEOUT_ERROR;
     }
     return FLASH_SUCCESS;
 }
 
-flash_error_status flash_begin(flash_op_t op, uint8_t sector){
-    
+flash_error_status flash_begin(flash_op_t op, uint8_t sector)
+{
     uint8_t psize = 0u; // Default to x8 programming
     switch(op)
     {
@@ -23,7 +22,7 @@ flash_error_status flash_begin(flash_op_t op, uint8_t sector){
         	return FLASH_BAD_ARG;
     }
 
-    if(flash_wait_bsy() == FLASH_BSY_TIMEOUT_ERROR) 
+    if(flash_wait_bsy(FLASH_BSY_TIMEOUT) == FLASH_BSY_TIMEOUT_ERROR)
     {
         // Flash is busy, and we have timed out, cannot proceed with programming
         return FLASH_BSY_TIMEOUT_ERROR;
@@ -59,7 +58,54 @@ flash_error_status flash_begin(flash_op_t op, uint8_t sector){
     return FLASH_SUCCESS;
 }
 
-uint32_t unary_count (uint32_t base, uint32_t size) {
+flash_error_status flash_erase_sector(uint8_t sector)
+{
+    flash_error_status st = flash_begin(FLASH_OP_ERASE_SECTOR, sector);
+    if (st != FLASH_SUCCESS) return st;        /* nothing acquired */
+
+    FLASH_CR |= (1u << 16);                    /* STRT — fires the erase */
+
+    if (flash_wait_bsy(FLASH_ERASE_BSY_TIMEOUT) != FLASH_SUCCESS) {
+        st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
+    }
+    if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
+        st = FLASH_ERASE_FAILED; goto exit;
+    }
+
+exit:
+    FLASH_CR &= ~(0x3u << 0);   /* PG, SER */
+    FLASH_CR |=  (1u << 31);    /* LOCK */
+    return st;
+}
+
+flash_error_status flash_program(uint32_t addr, const uint8_t *src, uint32_t len)
+{
+    flash_error_status st = flash_begin(FLASH_OP_PROGRAM_X8, 0);
+    if (st != FLASH_SUCCESS) return st;
+
+    for (uint32_t i = 0; i < len; i++) {
+        volatile uint8_t *target = (volatile uint8_t *)(addr + i);
+        *target = src[i];
+
+        if (flash_wait_bsy(FLASH_BSY_TIMEOUT) != FLASH_SUCCESS) {
+            st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
+        }
+        if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
+            st = FLASH_PROGRAMMING_ERROR; goto exit;
+        }
+        if (*target != src[i]) {
+            st = FLASH_WRITE_FAILED; goto exit;
+        }
+    }
+
+exit:
+    FLASH_CR &= ~(0x3u << 0);
+    FLASH_CR |=  (1u << 31);
+    return st;
+}
+
+uint32_t unary_count (uint32_t base, uint32_t size)
+{
     const volatile uint8_t *p = (const volatile uint8_t *)base;
     uint32_t count = 0;
 
@@ -93,18 +139,18 @@ flash_error_status unary_clear(uint32_t base, uint32_t size, uint32_t n)
         volatile uint8_t *target = (volatile uint8_t *)(base + i);
         *target = 0x00;
 
-        if (flash_wait_bsy() == FLASH_BSY_TIMEOUT_ERROR) {
-            st = FLASH_BSY_TIMEOUT_ERROR; goto out;
+        if (flash_wait_bsy(FLASH_BSY_TIMEOUT) == FLASH_BSY_TIMEOUT_ERROR) {
+            st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
         }
         if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
-            st = FLASH_PROGRAMMING_ERROR; goto out;
+            st = FLASH_PROGRAMMING_ERROR; goto exit;
         }
         if (*target != 0x00) {
-            st = FLASH_WRITE_FAILED; goto out;
+            st = FLASH_WRITE_FAILED; goto exit;
         }
     }
 
-out:
+exit:
     FLASH_CR &= ~(0x3u << 0);    /* PG and SER */
     FLASH_CR |=  (1u << 31);     /* LOCK */
     return st;
@@ -126,13 +172,13 @@ flash_error_status unary_repair(uint32_t base, uint32_t size)
     return unary_clear(base, size, 0);           /* n == 0 → repair only */
 }
 
-uint32_t rollback_get_count(void) {
-
+uint32_t rollback_get_count(void)
+{
     return unary_count(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES);
 }
 
-int rollback_increment(uint32_t n) {
-    
+int rollback_increment(uint32_t n)
+{
     if (n == 0)                        return FLASH_SUCCESS;
     if (n > MAX_VERSION_UPDATE_COUNT)  return VERSION_MAX_EXCEEDED;
     return unary_clear(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES, n);

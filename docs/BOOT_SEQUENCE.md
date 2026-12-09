@@ -226,7 +226,10 @@ This is the property the whole design rests on.
 
 ## 13. Branch to the application's Reset_Handler
 
+```c
 entry = *(uint32_t *)(slot_base + 0x204)  (word 1 of the app's vector table)
+```
+
 Note: this is the Reset_Handler, NOT main(). The address is odd — bit 0
 set indicates Thumb state. Branching to an even address faults, as the
 M4 has no ARM mode.
