@@ -84,8 +84,8 @@ flash_error_status flash_program(uint32_t addr, const uint8_t *src, uint32_t len
     if (st != FLASH_SUCCESS) return st;
 
     for (uint32_t i = 0; i < len; i++) {
-        volatile uint8_t *target = (volatile uint8_t *)(addr + i);
-        *target = src[i];
+        uint32_t target = addr + i;
+        FLASH_WRITE_8(target, src[i]);
 
         if (flash_wait_bsy(FLASH_BSY_TIMEOUT) != FLASH_SUCCESS) {
             st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
@@ -93,7 +93,7 @@ flash_error_status flash_program(uint32_t addr, const uint8_t *src, uint32_t len
         if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
             st = FLASH_PROGRAMMING_ERROR; goto exit;
         }
-        if (*target != src[i]) {
+        if (FLASH_READ_8(target) != src[i]) {
             st = FLASH_WRITE_FAILED; goto exit;
         }
     }
@@ -106,11 +106,10 @@ exit:
 
 uint32_t unary_count (uint32_t base, uint32_t size)
 {
-    const volatile uint8_t *p = (const volatile uint8_t *)base;
     uint32_t count = 0;
 
     for (uint32_t i = 0; i < size; i++) {
-        if (p[i] != 0xFF) {
+        if (FLASH_READ_8(base + i) != 0xFF) {
             count++;
         }
     }
@@ -123,7 +122,7 @@ flash_error_status unary_clear(uint32_t base, uint32_t size, uint32_t n)
     uint32_t repair = 0;
 
     /* is the last cleared byte partial? */
-    if (count > 0 && *(volatile uint8_t *)(base + count - 1) != 0x00) repair = 1;
+    if (count > 0 && FLASH_READ_8(base + count - 1) != 0x00) repair = 1;
 
     if (n == 0 && repair == 0) return FLASH_SUCCESS;
     if (n > size - count)      return VERSION_UPDATE_COUNT_FULL;  /* cannot wrap:
@@ -136,8 +135,8 @@ flash_error_status unary_clear(uint32_t base, uint32_t size, uint32_t n)
     uint32_t end   = count + n;
 
     for (uint32_t i = start; i < end; i++) {
-        volatile uint8_t *target = (volatile uint8_t *)(base + i);
-        *target = 0x00;
+        uint32_t target = base + i;
+        FLASH_WRITE_8(target, 0x00);
 
         if (flash_wait_bsy(FLASH_BSY_TIMEOUT) == FLASH_BSY_TIMEOUT_ERROR) {
             st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
@@ -145,7 +144,7 @@ flash_error_status unary_clear(uint32_t base, uint32_t size, uint32_t n)
         if (FLASH_SR & ((1u<<7)|(1u<<6)|(1u<<5)|(1u<<4)|(1u<<1))) {
             st = FLASH_PROGRAMMING_ERROR; goto exit;
         }
-        if (*target != 0x00) {
+        if (FLASH_READ_8(target) != 0x00) {
             st = FLASH_WRITE_FAILED; goto exit;
         }
     }
@@ -165,8 +164,7 @@ flash_error_status unary_repair(uint32_t base, uint32_t size)
     uint32_t count = unary_count(base, size);
     if (count == 0) return FLASH_SUCCESS;
 
-    volatile uint8_t *target = (volatile uint8_t *)(base + count - 1);
-    if (*target == 0x00) return FLASH_SUCCESS;   /* nothing to do — the
+    if (FLASH_READ_8(base + count - 1) == 0x00) return FLASH_SUCCESS;   /* nothing to do — the
                                                     common case, no unlock */
 
     return unary_clear(base, size, 0);           /* n == 0 → repair only */
