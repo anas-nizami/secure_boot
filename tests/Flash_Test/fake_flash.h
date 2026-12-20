@@ -10,7 +10,6 @@ void fake_flash_reset(void);                  // whole array to 0xFF, registers 
 uint8_t fake_flash_read(uint32_t addr);       // -> byte
 void fake_flash_write(uint32_t addr, uint8_t value);
 void fake_flash_erase(uint32_t addr, uint32_t length);
-uint32_t fake_flash_oob_writes(void);         // -> count
 extern volatile uint32_t g_fake_regs[8];
 
 #endif // FAKE_FLASH_H
