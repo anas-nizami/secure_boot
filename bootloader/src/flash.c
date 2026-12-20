@@ -2,6 +2,21 @@
 
 #define MAX_VERSION_UPDATE_COUNT 256
 
+#ifdef HOST_TEST
+void fake_flash_unlock(void);
+static void flash_unlock(void) { fake_flash_unlock(); }
+
+#else
+
+static void flash_unlock(void)
+{ 
+    FLASH_KEYR = 0x45670123; // Unlock key 1
+    FLASH_KEYR = 0xCDEF89AB; // Unlock key 2 
+}
+
+#endif // HOST_TEST
+
+
 static int flash_wait_bsy(uint32_t spins)
 {
     while (FLASH_SR & (1u << 16)) {
@@ -28,8 +43,7 @@ flash_error_status flash_begin(flash_op_t op, uint8_t sector)
         return FLASH_BSY_TIMEOUT_ERROR;
     }
 
-    FLASH_KEYR = 0x45670123; // Unlock key 1
-    FLASH_KEYR = 0xCDEF89AB; // Unlock key 2
+    flash_unlock(); // Unlock the flash for programming or erasing
 
     if(FLASH_CR & (1u<<31)) { // Check if the LOCK bit (LOCK -> 31) is set in the FLASH_CR register
         return FLASH_LOCKED; // Flash is locked, cannot proceed with programming
