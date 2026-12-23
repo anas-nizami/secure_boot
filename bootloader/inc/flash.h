@@ -14,20 +14,32 @@ _Static_assert(BOOT_POINTER_BASE_ADDR + BOOT_POINTER_SECTOR_BYTES
 #define ROLLBACK_SECTOR_BYTES  (64u * 1024u)                          /* sector 4: 64 KB */
 _Static_assert(ROLLBACK_SECTOR_BYTES == 0x10000, "sector 4 is 64 KB");
 
-#define FLASH_KEYR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x04)) //  FLASH_KEYR Offset = 0x4
-#define FLASH_SR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x0C)) // FLASH_SR Offset = 0xC
-#define FLASH_CR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x10)) // FLASH_CR Offset = 0x10
-
 #define FLASH_BSY_TIMEOUT 1000000 // Timeout value for flash operations
 #define FLASH_ERASE_BSY_TIMEOUT  50000000u   /* sector erase: seconds */
 
 #ifdef HOST_TEST
 
-void test_unary_count(void);
-void test_unary_repair(void);
+extern volatile uint32_t g_fake_regs[8];
+uint8_t fake_flash_read (uint32_t addr);
+void fake_flash_write(uint32_t addr, uint8_t v);
+
+#define FLASH_KEYR (g_fake_regs[1]) //  FLASH_KEYR Offset = 0x4
+#define FLASH_SR (g_fake_regs[3]) // FLASH_SR Offset = 0xC
+#define FLASH_CR (g_fake_regs[4]) // FLASH_CR Offset = 0x10
+
+#define FLASH_READ_8(a)      fake_flash_read((uint32_t)(a))
+#define FLASH_WRITE_8(a, v)   fake_flash_write((uint32_t)(a), (uint8_t)(v))
 
 #else
 
+#define FLASH_KEYR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x04)) //  FLASH_KEYR Offset = 0x4
+#define FLASH_SR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x0C)) // FLASH_SR Offset = 0xC
+#define FLASH_CR (*(volatile uint32_t *)(FLASH_INTERFACE_REGISTER_BASE_ADDR + 0x10)) // FLASH_CR Offset = 0x10
+
+#define FLASH_READ_8(a)      (*(const volatile uint8_t *)(a))
+#define FLASH_WRITE_8(a, v)   (*(volatile uint8_t *)(a) = (uint8_t)(v))
+
+#endif // HOST_TEST
 typedef enum {
     FLASH_SUCCESS = 0,
     NO_INCREMENT_NEEDED = 1,
@@ -62,5 +74,4 @@ int rollback_increment(uint32_t n);          /* write n bytes of 0x00 */
 uint32_t boot_pointer_get(void);             /* get the boot pointer value */
 int boot_pointer_switch(void);        /* write 1 byte of 0x00 to mark the increment of sector.*/
 
-#endif // HOST_TEST
 #endif // FLASH_H

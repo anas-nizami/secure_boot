@@ -5,6 +5,19 @@ on:
     branches: [ master ]
   pull_request:
 jobs:
+  Flash_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test flash
+        run: make run_flash SAN_FLASH="-fsanitize=address,undefined"
+      - name: Cross-compile for target
+        run: |
+          sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+          arm-none-eabi-gcc -c -std=c11 -Wall -Wextra \
+            -mcpu=cortex-m4 -mthumb -I./bootloader/inc \
+            bootloader/src/flash.c -o /dev/null
+
   SHA256_test:
     runs-on: ubuntu-latest
     steps:
@@ -18,7 +31,7 @@ jobs:
           arm-none-eabi-gcc -c -std=c11 -Wall -Wextra \
             -mcpu=cortex-m4 -mthumb -I./bootloader/SHA_256 \
             bootloader/SHA_256/sha_256.c -o /dev/null
-  
+
   MICRO_ECC_test:
     runs-on: ubuntu-latest
     steps:
@@ -35,7 +48,7 @@ jobs:
             -I./bootloader/third_party/micro-ecc \
             bootloader/third_party/micro-ecc/uECC.c -o /dev/null
 
-  format_sync_test:
+  Format_sync_test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
