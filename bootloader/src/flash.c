@@ -123,9 +123,10 @@ uint32_t unary_count (uint32_t base, uint32_t size)
     uint32_t count = 0;
 
     for (uint32_t i = 0; i < size; i++) {
-        if (FLASH_READ_8(base + i) != 0xFF) {
-            count++;
+        if (FLASH_READ_8(base + i) == 0xFF) {
+            break;  /* first non-cleared byte */
         }
+        count++;
     }
     return count;
 }
