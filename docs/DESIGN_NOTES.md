@@ -200,8 +200,8 @@ a whole sector. So "write B into a byte" works exactly once — switching back t
 A would need a bit set again.
 
 > This rule is not specific to the pointer — the rollback counter uses the same
-> primitive and the same rule. See *Rollback protection → One primitive, both
-> tallies* at the end of section.
+> primitive and the same rule. See *One primitive, both tallies* at the end of
+> this section.
 
 The naive fix is to erase the sector on every switch back. That makes the two
 directions wildly asymmetric: one is a byte program taking microseconds, the
@@ -303,10 +303,34 @@ idempotent — programming a partially cleared byte only clears bits further —
 so a repair interrupted by another power loss simply happens again on the
 next boot.
 
+A repair failure is not fatal and the return value is deliberately not checked in main: the count is already read with the partial counted, which is the safe value, so the only consequence is that the region stays ambiguous until the next attempt.
+
 A repair failure is not fatal and the return value is deliberately not
 checked in `main`: the count is already read with the partial counted, which
 is the safe value, so the only consequence is that the region stays
 ambiguous until the next attempt.
+
+### Counting stops at the first 0xFF
+
+`unary_count` returns the length of the leading run of cleared bytes and
+stops at the first `0xFF`. It does not scan the rest of the region.
+
+Cleared bytes form a prefix by construction: both tallies are programmed in
+order from the base, and neither sector is ever erased, so a gap cannot arise
+in normal operation. An interrupted write leaves a partial byte at the end of
+the run rather than a hole in the middle, and `unary_repair` finishes that
+byte at the next boot.
+
+Stopping early also keeps the read cheap. Sector 4 is 64 KB and
+`rollback_get_count()` runs on every boot; scanning the whole region would
+cost 65,536 reads to find a tally that is usually in single digits.
+
+The one state where a prefix scan and a whole-region scan disagree is a
+partially erased sector, where cleared bytes survive beyond the first `0xFF`.
+That state is unreachable today because nothing erases sector 3 or sector 4.
+**If a future update path ever erases either sector, this reading must be
+revisited** — a prefix scan of a half-erased counter reads lower than the
+value that was written, which is the permissive direction.
 
 ---
 
@@ -315,23 +339,28 @@ ambiguous until the next attempt.
 A validly signed but older image is refused. Signatures prove who built an
 image, not whether it is still safe to run — the counter adds freshness.
 
-**Storage.** Flash sector 4 (`0x08010000`, 64 KB) holds a unary tally: the
-stored version is the number of leading `0x00` bytes. Flash programming can
-only clear bits, so incrementing means zeroing one more byte — no erase, no
-read-modify-write. Capacity: 65,536 increments. App updates never touch
-sector 4, so the counter survives them.
+**Storage.** Flash sector 4 (`0x08010000`, 64 KB) holds a unary tally:  
+the stored version is the number of leading bytes that are not `0xFF`.
+Flash programming can only clear bits, so incrementing means zeroing one more byte — no erase, no
+read-modify-write.  
+> Capacity: 65,536 increments.  
 
-**Order of checks.** The version is compared only after the signature
-verifies. Before that it is untrusted flash.
+App updates never touch sector 4, so the counter survives them.
 
-**Header fields are signed.** The digest covers `magic, version, img_len,
+**Order of checks.**
+
+- The version is compared only after the signature verifies. Before that it is untrusted flash.
+
+**Header fields are signed.**
+
+- The digest covers `magic, version, img_len,
 reserved` as well as the body. An earlier version signed the body only,
 which let the version be edited to jump the counter without breaking the
 signature.
 
-**Not the same thing as the boot pointer.** Both are unary tallies in flash and
-both only ever grow, which makes them easy to conflate. They answer different
-questions and move at different times:
+**Not the same thing as the boot pointer.**
+
+- Both are unary tallies in flash and both only ever grow, which makes them easy to conflate. They answer different questions and move at different times:
 
 | | boot pointer (sector 3) | rollback counter (sector 4) |
 | --- | --- | --- |
@@ -362,7 +391,8 @@ Both are option-byte settings applied at provisioning, not permanent properties
 of the device. During development the board runs unprotected, which is why the
 protected range has to be verified when it is applied rather than assumed.
 
-**Write Protection ->**
+### Write Protection
+
 In STM32CubeProgrammer, after connecting to the board, the OB (Option Bytes)
 section enables Write Protection. Each sector has its own WRP bit. The
 bootloader occupies sectors 0–2, so those three are protected, which prevents
@@ -385,7 +415,8 @@ configuration protects 0–2.*
 
 *Figure 2: Error on re-flashing a write-protected bootloader sector*
 
-**Read Protection ->**
+### Read Protection
+
 To prevent the stored firmware being read out, readout protection is set to
 Level 1. Once enabled, a debugger cannot read flash — and, as it turns out,
 cannot program it either, which is what forced the update path to go through
@@ -400,10 +431,16 @@ and JTAG permanently and cannot be undone.
 
 ## Testing
 
-`tests/test_sha256.c` runs the 65 NIST CAVS SHA-256 ShortMsg vectors
-(0–512 bits), compiled with `-fsanitize=undefined`. This covers the
-empty-string case and the 55-/56-byte padding-boundary lengths, but caps
-at 64 bytes — the multi-block path in `sha256_update` is not yet tested.
+Four host-side suites run under `make test` and on every push and pull
+request: SHA-256 against the NIST CAVS vectors, micro-ecc, a check that
+`sign_image.py` and `img_header.h` agree on the header layout, and the flash
+code against a fake that models program-only-clears-bits semantics.
+
+`docs/TESTING.md` covers the seam that lets `flash.c` compile for both the
+target and the host, what the flash model does and does not reproduce, and
+the full case list.
+
+Known gap: the SHA-256 vectors cap at 64 bytes, so the multi-block path in `sha256_update` is still untested.
 
 ---
 
