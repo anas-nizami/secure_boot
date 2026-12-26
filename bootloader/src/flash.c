@@ -5,6 +5,7 @@
 #ifdef HOST_TEST
 void fake_flash_unlock(void);
 static void flash_unlock(void) { fake_flash_unlock(); }
+static void flash_erase_start(uint8_t sector) { fake_flash_erase_sector(sector); }
 
 #else
 
@@ -12,6 +13,12 @@ static void flash_unlock(void)
 { 
     FLASH_KEYR = 0x45670123; // Unlock key 1
     FLASH_KEYR = 0xCDEF89AB; // Unlock key 2 
+}
+
+static void flash_erase_start(uint8_t sector)
+{
+    (void)sector;
+    FLASH_CR |= (1u << 16);     /* STRT */
 }
 
 #endif // HOST_TEST
@@ -77,7 +84,7 @@ flash_error_status flash_erase_sector(uint8_t sector)
     flash_error_status st = flash_begin(FLASH_OP_ERASE_SECTOR, sector);
     if (st != FLASH_SUCCESS) return st;        /* nothing acquired */
 
-    FLASH_CR |= (1u << 16);                    /* STRT — fires the erase */
+    flash_erase_start(sector);                 /* STRT — fires the erase */
 
     if (flash_wait_bsy(FLASH_ERASE_BSY_TIMEOUT) != FLASH_SUCCESS) {
         st = FLASH_BSY_TIMEOUT_ERROR; goto exit;
