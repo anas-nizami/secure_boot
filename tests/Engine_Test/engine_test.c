@@ -171,7 +171,7 @@ static void engine_chunk_test_rejects_one_past_end()
 
 int main(void)
 {   
-    printf("\n**********\nStarting engine_begin test\n");
+    printf("\n1. Starting engine_begin test\n");
     
     engine_begin_test_erases_inactive_slot();
     engine_begin_test_targets_slot_a_when_b_active();
@@ -180,7 +180,7 @@ int main(void)
     engine_begin_test_rejects_oversize_length();
     engine_begin_test_accepts_exact_slot_size();
 
-    printf("\n**********\nStarting engine_chunk Test\n");
+    printf("2. Starting engine_chunk Test\n");
     engine_chunk_test_refuses_without_begin();
     engine_chunk_test_writes_at_offset_zero();
     engine_chunk_test_appends_at_written_offset();
@@ -188,6 +188,18 @@ int main(void)
     engine_chunk_test_accepts_exact_fill();
     engine_chunk_test_rejects_one_past_end();
     
-    printf("%u checks, %u failures\n", checks_run, checks_failed);
-    return checks_failed != 0;
+    printf("\033[38;5;208m\n%u checks, %u failures\n\033[0m\n", checks_run, checks_failed);
+
+    if (checks_failed == 0) {
+        printf("\033[1;32m");
+        printf("**ALL ENGINE TESTS PASSED!**\n\n\n");
+        printf("\033[0m");
+        return 0;
+    }else
+    {
+        printf("\033[1;31m");
+        printf("**ONE OR MORE ENGINE TESTS FAILED!**\n\n\n");
+        printf("\033[0m");
+        return 1;
+    }
 }
