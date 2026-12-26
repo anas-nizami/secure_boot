@@ -33,3 +33,8 @@ engine_status engine_begin (uint32_t total_len)
 
     return ENGINE_OK;
 }
+
+void engine_abort(void)
+{
+    eng.active = 0;
+}

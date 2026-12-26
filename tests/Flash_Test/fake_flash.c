@@ -111,3 +111,23 @@ void fake_flash_erase(uint32_t addr, uint32_t length)
     memset(&mem[addr - FAKE_FLASH_BASE], 0xFF, length);
     op_complete();
 }
+
+void fake_flash_erase_sector(uint8_t sector)
+{
+    uint32_t base, size;
+
+    assert(sector <= 11);
+
+    if (sector <= 3) {                    /* 16 KB each from 0x08000000 */
+        base = FAKE_FLASH_BASE + (uint32_t)sector * 16u * 1024u;
+        size = 16u * 1024u;
+    } else if (sector == 4) {             /* 64 KB at 0x08010000 */
+        base = FAKE_FLASH_BASE + 0x10000u;
+        size = 64u * 1024u;
+    } else {                              /* 128 KB each from 0x08020000 */
+        base = FAKE_FLASH_BASE + 0x20000u + ((uint32_t)sector - 5u) * 128u * 1024u;
+        size = 128u * 1024u;
+    }
+
+    fake_flash_erase(base, size);
+}

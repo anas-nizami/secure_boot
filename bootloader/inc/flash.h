@@ -22,6 +22,7 @@ _Static_assert(ROLLBACK_SECTOR_BYTES == 0x10000, "sector 4 is 64 KB");
 extern volatile uint32_t g_fake_regs[8];
 uint8_t fake_flash_read (uint32_t addr);
 void fake_flash_write(uint32_t addr, uint8_t v);
+void fake_flash_erase_sector(uint8_t sector);
 
 #define FLASH_KEYR (g_fake_regs[1]) //  FLASH_KEYR Offset = 0x4
 #define FLASH_SR (g_fake_regs[3]) // FLASH_SR Offset = 0xC
