@@ -34,6 +34,26 @@ engine_status engine_begin (uint32_t total_len)
     return ENGINE_OK;
 }
 
+engine_status engine_chunk(const uint8_t *data, uint32_t len)
+{
+    if (!eng.active) {
+        return ENGINE_NOT_ACTIVE;               //Engine not active
+    }
+
+    if (eng.written + len > eng.total_len) {
+        return ENGINE_OVERRUN;
+    }
+
+    flash_error_status st = flash_program(eng.target_base + eng.written, data, len);
+    if (st != FLASH_SUCCESS) {
+        return ENGINE_FLASH_ERROR;
+    }
+
+    eng.written += len;
+
+    return ENGINE_OK;
+}
+
 void engine_abort(void)
 {
     eng.active = 0;

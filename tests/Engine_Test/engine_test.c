@@ -43,7 +43,6 @@ static void engine_begin_test_erases_inactive_slot()
     uint8_t slot_b_byte = fake_flash_read(SLOT_B_ADDR);
     CHECK(slot_a_byte == 0x00, "Slot A should be untouched, got %02X", slot_a_byte);
     CHECK(slot_b_byte == 0xFF, "Slot B should be erased, got %02X", slot_b_byte);
-    printf("Begin succeeded, Slot A untouched, Slot B erased\n");
 }
 
 static void engine_begin_test_targets_slot_a_when_b_active()
@@ -57,11 +56,9 @@ static void engine_begin_test_targets_slot_a_when_b_active()
 
     uint8_t slot_a_byte = fake_flash_read(SLOT_A_ADDR);
     uint8_t slot_b_byte = fake_flash_read(SLOT_B_ADDR);
-    
+
     CHECK(slot_a_byte == 0xFF, "Slot A should be erased, got %02X", slot_a_byte);
     CHECK(slot_b_byte == 0x00, "Slot B should be untouched, got %02X", slot_b_byte);
-
-    printf("Begin succeeded, Slot A erased, Slot B untouched\n");
 }
 
 static void engine_begin_test_refuses_second_call()
@@ -73,8 +70,6 @@ static void engine_begin_test_refuses_second_call()
 
     st = engine_begin(1024);
     CHECK(st == ENGINE_BUSY, "\nBegin should fail with bad length, got Status code : %d", (int)st);
-
-    printf("Second Begin call BUSY as expected\n");
 }
 
 static void engine_begin_engine_begin_test_rejects_header_only_length()
@@ -83,8 +78,6 @@ static void engine_begin_engine_begin_test_rejects_header_only_length()
 
     engine_status st = engine_begin(IMG_HEADER_SIZE);
     CHECK(st == ENGINE_BAD_LENGTH, "\nBegin should fail with bad length, got Status code : %d", (int)st);
-
-    printf("Begin call with header only length rejected as expected\n");
 }
 
 static void engine_begin_test_rejects_oversize_length()
@@ -93,8 +86,6 @@ static void engine_begin_test_rejects_oversize_length()
 
     engine_status st = engine_begin(APP_SLOT_SIZE + 1);
     CHECK(st == ENGINE_BAD_LENGTH, "\nBegin should fail with bad length, got Status code : %d", (int)st);
-
-    printf("Begin call with oversize length rejected as expected\n");
 }
 
 static void engine_begin_test_accepts_exact_slot_size()
@@ -103,13 +94,85 @@ static void engine_begin_test_accepts_exact_slot_size()
 
     engine_status st = engine_begin(APP_SLOT_SIZE);
     CHECK(st == ENGINE_OK, "\nBegin should succeed, got Status code : %d", (int)st);
+}
 
-    printf("Begin call with exact slot size accepted as expected\n");
+static void engine_chunk_test_refuses_without_begin()
+{
+    engine_idle(); 
+
+    uint8_t data[16] = {0};
+    engine_status st = engine_chunk(data, sizeof(data));
+    CHECK(st == ENGINE_NOT_ACTIVE, "\nChunk should fail without begin, got Status code : %d", (int)st);
+}
+
+static void engine_chunk_test_writes_at_offset_zero()
+{
+    engine_idle(); 
+    engine_begin(1024);
+
+    uint8_t data[1] = {0xAB};
+
+    engine_status st = engine_chunk(data, sizeof(data));
+    CHECK(st == ENGINE_OK, "\nChunk should succeed, got Status code : %d", (int)st);
+
+    uint8_t read_byte = fake_flash_read(SLOT_B_ADDR + 0);
+    CHECK(read_byte == data[0], "Byte 0 mismatch: expected %02X, got %02X", data[0], read_byte);
+}
+
+static void engine_chunk_test_appends_at_written_offset()
+{
+    engine_idle(); 
+    engine_begin(1024);
+
+    uint8_t first[2]  = { 0xAB, 0xCD };
+    uint8_t second[2] = { 0x12, 0x34 };
+
+    engine_chunk(first,  2);
+    engine_status st = engine_chunk(second, 2);
+    CHECK(st == ENGINE_OK, "second chunk should succeed, got %d", (int)st);
+
+    CHECK(fake_flash_read(SLOT_B_ADDR + 2) == 0x12, "second chunk should land at +2, got %02X", fake_flash_read(SLOT_B_ADDR + 2));
+    CHECK(fake_flash_read(SLOT_B_ADDR + 3) == 0x34, "...");
+
+    CHECK(fake_flash_read(SLOT_B_ADDR + 0) == 0xAB, "first chunk should survive, got %02X", fake_flash_read(SLOT_B_ADDR + 0));
+}
+
+static void engine_chunk_test_rejects_overrun()
+{
+    engine_idle(); 
+    engine_begin(1024);
+
+    uint8_t data[2] = {0xAB, 0xCD};
+    
+    engine_status st = engine_chunk(data, 2000);
+    CHECK(st == ENGINE_OVERRUN, "Chunk should fail with overrun, got Status code : %d", (int)st);
+}
+
+static void engine_chunk_test_accepts_exact_fill()
+{
+    engine_idle(); 
+    engine_begin(1024);
+
+    uint8_t data[2] = {0xAB, 0xCD};
+    
+    engine_status st = engine_chunk(data, 1024);
+    CHECK(st == ENGINE_OK, "Chunk should succeed with exact fill, got Status code : %d", (int)st);
+}
+
+static void engine_chunk_test_rejects_one_past_end()
+{
+    engine_idle(); 
+    engine_begin(1024);
+
+    uint8_t data[2] = {0xAB, 0xCD};
+    
+    engine_status st = engine_chunk(data, 1025);
+    CHECK(st == ENGINE_OVERRUN, "Chunk should fail with one past end, got Status code : %d", (int)st);
 }
 
 int main(void)
 {   
-    printf("\n**********\nStarting engine test\n**********\n");
+    printf("\n**********\nStarting engine_begin test\n");
     
     engine_begin_test_erases_inactive_slot();
     engine_begin_test_targets_slot_a_when_b_active();
@@ -118,6 +181,15 @@ int main(void)
     engine_begin_test_rejects_oversize_length();
     engine_begin_test_accepts_exact_slot_size();
 
-    printf("\nEngine Test Completed Successfully\n");
+    printf("\nEngine_begin Test Completed Successfully\n**********\n");
+
+    printf("\n**********\nStarting engine_chunk Test");
+    engine_chunk_test_refuses_without_begin();
+    engine_chunk_test_writes_at_offset_zero();
+    engine_chunk_test_appends_at_written_offset();
+    engine_chunk_test_rejects_overrun();
+    engine_chunk_test_accepts_exact_fill();
+    engine_chunk_test_rejects_one_past_end();
+    printf("\nEngine_chunk Test Completed Successfully\n**********\n");
     return 0;
 }
