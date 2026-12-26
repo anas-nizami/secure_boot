@@ -72,7 +72,7 @@ static void engine_begin_test_refuses_second_call()
     CHECK(st == ENGINE_BUSY, "second begin should be BUSY, got Status code : %d", (int)st);
 }
 
-static void engine_begin_engine_begin_test_rejects_header_only_length()
+static void engine_begin_test_rejects_header_only_length()
 {
     engine_idle(); 
 
@@ -147,15 +147,25 @@ static void engine_chunk_test_rejects_overrun()
     CHECK(st == ENGINE_OVERRUN, "Chunk should fail with overrun, got Status code : %d", (int)st);
 }
 
-static void engine_chunk_test_accepts_exact_fill()
+static void engine_chunk_test_accepts_exact_fill(void)
 {
-    engine_idle(); 
+    engine_idle();
     engine_begin(1024);
 
-    uint8_t data[1024] = {0xAB, 0xCD};
-    
+    uint8_t data[1024] = {0};
+    data[0]    = 0xAB;
+    data[1023] = 0xCD;
+
     engine_status st = engine_chunk(data, 1024);
-    CHECK(st == ENGINE_OK, "Chunk should succeed with exact fill, got Status code : %d", (int)st);
+    CHECK(st == ENGINE_OK, "exact fill should succeed, got %d", (int)st);
+
+    CHECK(fake_flash_read(SLOT_B_ADDR + 0) == 0xAB,
+          "first byte should land, got %02X", fake_flash_read(SLOT_B_ADDR + 0));
+    CHECK(fake_flash_read(SLOT_B_ADDR + 1023) == 0xCD,
+          "last byte should land, got %02X", fake_flash_read(SLOT_B_ADDR + 1023));
+
+    CHECK(engine_chunk(data, 1) == ENGINE_OVERRUN,
+          "slot is full, a further chunk must refuse");
 }
 
 static void engine_chunk_test_rejects_one_past_end()
@@ -176,7 +186,7 @@ int main(void)
     engine_begin_test_erases_inactive_slot();
     engine_begin_test_targets_slot_a_when_b_active();
     engine_begin_test_refuses_second_call();
-    engine_begin_engine_begin_test_rejects_header_only_length();
+    engine_begin_test_rejects_header_only_length();
     engine_begin_test_rejects_oversize_length();
     engine_begin_test_accepts_exact_slot_size();
 
