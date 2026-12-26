@@ -69,7 +69,7 @@ static void engine_begin_test_refuses_second_call()
     CHECK(st == ENGINE_OK, "\nBegin should succeed, got Status code : %d", (int)st);
 
     st = engine_begin(1024);
-    CHECK(st == ENGINE_BUSY, "\nBegin should fail with bad length, got Status code : %d", (int)st);
+    CHECK(st == ENGINE_BUSY, "second begin should be BUSY, got Status code : %d", (int)st);
 }
 
 static void engine_begin_engine_begin_test_rejects_header_only_length()
@@ -132,8 +132,7 @@ static void engine_chunk_test_appends_at_written_offset()
     CHECK(st == ENGINE_OK, "second chunk should succeed, got %d", (int)st);
 
     CHECK(fake_flash_read(SLOT_B_ADDR + 2) == 0x12, "second chunk should land at +2, got %02X", fake_flash_read(SLOT_B_ADDR + 2));
-    CHECK(fake_flash_read(SLOT_B_ADDR + 3) == 0x34, "...");
-
+    CHECK(fake_flash_read(SLOT_B_ADDR + 3) == 0x34, "second chunk byte 1 should land at +3, got %02X", fake_flash_read(SLOT_B_ADDR + 3));
     CHECK(fake_flash_read(SLOT_B_ADDR + 0) == 0xAB, "first chunk should survive, got %02X", fake_flash_read(SLOT_B_ADDR + 0));
 }
 
@@ -153,7 +152,7 @@ static void engine_chunk_test_accepts_exact_fill()
     engine_idle(); 
     engine_begin(1024);
 
-    uint8_t data[2] = {0xAB, 0xCD};
+    uint8_t data[1024] = {0xAB, 0xCD};
     
     engine_status st = engine_chunk(data, 1024);
     CHECK(st == ENGINE_OK, "Chunk should succeed with exact fill, got Status code : %d", (int)st);
@@ -181,15 +180,14 @@ int main(void)
     engine_begin_test_rejects_oversize_length();
     engine_begin_test_accepts_exact_slot_size();
 
-    printf("\nEngine_begin Test Completed Successfully\n**********\n");
-
-    printf("\n**********\nStarting engine_chunk Test");
+    printf("\n**********\nStarting engine_chunk Test\n");
     engine_chunk_test_refuses_without_begin();
     engine_chunk_test_writes_at_offset_zero();
     engine_chunk_test_appends_at_written_offset();
     engine_chunk_test_rejects_overrun();
     engine_chunk_test_accepts_exact_fill();
     engine_chunk_test_rejects_one_past_end();
-    printf("\nEngine_chunk Test Completed Successfully\n**********\n");
-    return 0;
+    
+    printf("%u checks, %u failures\n", checks_run, checks_failed);
+    return checks_failed != 0;
 }
